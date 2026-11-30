@@ -47,6 +47,7 @@ export default function Employees() {
     const [importing, setImporting] = useState(false);
     const [importMsg, setImportMsg] = useState(null);
     const csvInputRef = useRef(null);
+    const [showDuplicatesOnly, setShowDuplicatesOnly] = useState(false);
 
     useEffect(() => {
         const unsubscribe = onDataChange(() => {
@@ -61,6 +62,21 @@ export default function Employees() {
         setFormData({ co_number: '', full_name: '', id_number: '', co_code: '' });
         setEditingEmployee(null);
     };
+
+    const duplicateIdSet = useMemo(() => {
+        const groups = {};
+        (employees || []).forEach((emp) => {
+            const key = String(emp.co_number || '').toString().trim();
+            if (!key) return;
+            if (!groups[key]) groups[key] = [];
+            groups[key].push(emp.id);
+        });
+        const set = new Set();
+        Object.values(groups).forEach((arr) => {
+            if (arr.length > 1) arr.forEach((id) => set.add(id));
+        });
+        return set;
+    }, [employees]);
 
     const handleOpenModal = (emp = null) => {
         if (emp) {
@@ -173,6 +189,17 @@ export default function Employees() {
         setPage(0);
     };
 
+    const duplicateCount = useMemo(() => {
+        const groups = {};
+        (employees || []).forEach((emp) => {
+            const key = String(emp.co_number || '').toString().trim();
+            if (!key) return;
+            if (!groups[key]) groups[key] = 0;
+            groups[key] += 1;
+        });
+        return Object.values(groups).reduce((sum, count) => sum + (count > 1 ? count : 0), 0);
+    }, [employees]);
+
     const filteredData = useMemo(() => {
         let result = [...employees];
         if (searchTerm) {
@@ -193,8 +220,10 @@ export default function Employees() {
                 return 0;
             });
         }
-        return result;
-    }, [employees, searchTerm, sortConfig]);
+        const dataWithDupes = result.map((e) => ({ ...e, isDuplicate: duplicateIdSet.has(e.id) }));
+        const dupesOnly = showDuplicatesOnly ? dataWithDupes.filter((e) => e.isDuplicate) : dataWithDupes;
+        return dupesOnly;
+    }, [employees, searchTerm, sortConfig, duplicateIdSet, showDuplicatesOnly]);
 
     const paginatedData = useMemo(() => {
         const startIdx = page * rowsPerPage;
@@ -248,8 +277,14 @@ export default function Employees() {
             <div className="w-full bg-white py-4 sm:py-6 px-2 sm:px-4 flex flex-col font-sans">
                 <div className="w-full flex flex-col bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden">
                     <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                        <div><h1 className="text-xl font-bold text-slate-800">Employee Directory</h1><p className="text-xs text-slate-500 mt-1">{filteredData.length} employees</p></div>
-                        <input type="text" placeholder="Search employees..." value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(0); }} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs w-48" />
+                        <div><h1 className="text-xl font-bold text-slate-800">Employee Directory</h1><p className="text-xs text-slate-500 mt-1">{filteredData.length} employees{duplicateCount > 0 && <span className="ml-2 text-red-700 font-bold"> ({duplicateCount} duplicates)</span>}</p></div>
+                        <div className="flex items-center gap-4 mt-2 sm:mt-0 flex-wrap">
+                            <div className="flex items-center gap-2">
+                                <label className="text-xs text-slate-500 font-medium whitespace-nowrap">Duplicates:</label>
+                                <input type="checkbox" checked={showDuplicatesOnly} onChange={(e) => { setShowDuplicatesOnly(e.target.checked); setPage(0); }} className="w-4 h-4 text-[#1742c4] border-slate-300 rounded focus:ring-[#1742c4]" />
+                            </div>
+                            <input type="text" placeholder="Search employees..." value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(0); }} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs w-48" />
+                        </div>
                     </div>
                     {selectedIds.length > 0 && (
                         <div className="bg-red-50 border-b border-red-200 px-6 py-3 flex items-center justify-between">
@@ -289,7 +324,11 @@ export default function Employees() {
                             <tbody className="divide-y divide-slate-200">
                                 {paginatedData.length > 0 ? paginatedData.map((row, rowIndex) => {
                                     const isEven = rowIndex % 2 === 0;
-                                    const rowClass = isEven ? 'bg-[#F5F7FA] hover:bg-slate-200/80 transition-colors' : 'bg-white hover:bg-slate-100 transition-colors';
+                                    const rowClass = row.isDuplicate
+                                        ? 'bg-red-50 hover:bg-red-100 transition-colors border-l-4 border-red-500'
+                                        : isEven
+                                            ? 'bg-[#F5F7FA] hover:bg-slate-200/80 transition-colors'
+                                            : 'bg-white hover:bg-slate-100 transition-colors';
                                     return (
                                         <tr key={row.id} className={rowClass}>
                                             {COLUMNS.map((column, index) => {

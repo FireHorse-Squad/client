@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import api from '../utils/api';
-import { Plus, Edit, FileSpreadsheet, Trash2, X, AlertCircle, CheckSquare, Square } from 'lucide-react';
+import { Plus, Edit, FileSpreadsheet, Trash2, X, AlertCircle, CheckSquare, Square, FileText } from 'lucide-react';
 import BulkDeleteModal from '../components/common/BulkDeleteModal';
 import { dispatchDataChange, onDataChange } from '../utils/dataSync';
 
@@ -62,6 +62,7 @@ export default function Clients() {
     const [error, setError] = useState('');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [importing, setImporting] = useState(false);
+    const [exporting, setExporting] = useState(false);
     const [importType, setImportType] = useState(null);
     const [importMsg, setImportMsg] = useState(null);
     const [editingClient, setEditingClient] = useState(null);
@@ -76,6 +77,8 @@ export default function Clients() {
     const clientInputRef = useRef(null);
 
     const [searchTerm, setSearchTerm] = useState('');
+    const [occupationSearch, setOccupationSearch] = useState('');
+    const [showDuplicates, setShowDuplicates] = useState(false);
     const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
 
     useEffect(() => {
@@ -231,6 +234,42 @@ export default function Clients() {
         }
     };
 
+    const handleExportExcel = async () => {
+        setExporting(true);
+        setError('');
+        try {
+            const exportColumns = DISPLAY_FIELDS.filter(
+                (c) => c.key !== '__checkbox__'
+            );
+            const header = exportColumns.map((c) => c.key).join(',');
+            const rows = filteredData.map((row) => {
+                return exportColumns
+                    .map((c) => {
+                        const val = row[c.key] != null ? row[c.key] : '-';
+                        const s = String(val);
+                        return s.includes(',') || s.includes('"') || s.includes('\n')
+                            ? `"${s.replace(/"/g, '""')}"`
+                            : s;
+                    })
+                    .join(',');
+            });
+            const csv = [header, ...rows].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', 'client_rates.csv');
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            setError(err.response?.data?.message || 'Export to CSV failed');
+        } finally {
+            setExporting(false);
+        }
+    };
+
     const handleDelete = async (id) => {
         setSubmitting(true);
         setError('');
@@ -287,6 +326,28 @@ export default function Clients() {
         setPage(0);
     };
 
+    const duplicateMap = useMemo(() => {
+        const map = new Map();
+        clients.forEach((c) => {
+            const key = `${(c.client_id || '').trim()}|${(c.occupation || '').trim()}`;
+            if (!map.has(key)) map.set(key, []);
+            map.get(key).push(c);
+        });
+        return map;
+    }, [clients]);
+
+    const duplicateRows = useMemo(() => {
+        const rows = [];
+        duplicateMap.forEach((group) => {
+            if (group.length > 1) rows.push(...group);
+        });
+        return rows;
+    }, [duplicateMap]);
+
+    const duplicateCount = duplicateRows.length;
+
+    const duplicateIdSet = useMemo(() => new Set(duplicateRows.map((r) => r.id)), [duplicateRows]);
+
     const filteredData = useMemo(() => {
         let result = [...clients];
         if (searchTerm) {
@@ -295,6 +356,12 @@ export default function Clients() {
                 (c.client_id || '').toLowerCase().includes(lower) ||
                 (c.client_name || '').toLowerCase().includes(lower) ||
                 (c.occupation || '').toLowerCase().includes(lower)
+            );
+        }
+        if (occupationSearch) {
+            const occLower = occupationSearch.toLowerCase();
+            result = result.filter(c =>
+                (c.occupation || '').toLowerCase().includes(occLower)
             );
         }
         if (sortConfig.key) {
@@ -313,8 +380,12 @@ export default function Clients() {
                 return 0;
             });
         }
+        if (showDuplicates) {
+            const dupIds = new Set(duplicateRows.map((r) => r.id));
+            result = result.filter((c) => dupIds.has(c.id));
+        }
         return result;
-    }, [clients, searchTerm, sortConfig]);
+    }, [clients, searchTerm, occupationSearch, sortConfig, showDuplicates, duplicateRows]);
 
     const paginatedData = useMemo(() => {
         const startIdx = page * rowsPerPage;
@@ -374,6 +445,11 @@ export default function Clients() {
                         </button>
                         <input ref={clientInputRef} type="file" accept=".csv" className="hidden" onChange={handleClientImport} />
 
+                        <button onClick={handleExportExcel} disabled={exporting || filteredData.length === 0} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/80 hover:border-blue-300 shadow-xs">
+                            <FileText className="w-4 h-4 text-blue-600" strokeWidth={2.2} />
+                            <span>{exporting ? 'Exporting...' : 'Export to CSV'}</span>
+                        </button>
+
                         <button onClick={() => handleOpenModal()} className="px-4 py-2.5 bg-[#1742c4] hover:bg-blue-800 text-white text-sm font-bold rounded-xl shadow transition flex items-center justify-center gap-2">
                             <Plus size={16} /> New Client
                         </button>
@@ -393,9 +469,19 @@ export default function Clients() {
                 <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                         <h1 className="text-xl font-bold text-slate-800">Client Rates</h1>
-                        <p className="text-xs text-slate-500 mt-1">{filteredData.length} client rate records</p>
+                        <p className="text-xs text-slate-500 mt-1">{filteredData.length} client rate records{duplicateCount > 0 ? ` · ${duplicateCount} duplicate${duplicateCount > 1 ? 's' : ''}` : ''}</p>
                     </div>
                     <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-1.5 cursor-pointer text-xs text-slate-600 hover:text-slate-800">
+                            <input
+                                type="checkbox"
+                                checked={showDuplicates}
+                                onChange={(e) => { setShowDuplicates(e.target.checked); setPage(0); }}
+                                className="rounded text-blue-600 focus:ring-blue-500"
+                            />
+                            Show Duplicates Only
+                        </label>
+                        <input type="text" placeholder="Search occupation..." value={occupationSearch} onChange={(e) => { setOccupationSearch(e.target.value); setPage(0); }} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs w-48" />
                         <input type="text" placeholder="Search clients..." value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setPage(0); }} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs w-48" />
                     </div>
                 </div>
@@ -449,8 +535,11 @@ export default function Clients() {
                         <tbody className="divide-y divide-slate-200">
                             {paginatedData.length > 0 ? (
                                 paginatedData.map((row, rowIndex) => {
-                                    const isEven = rowIndex % 2 === 0;
-                                    const rowClass = isEven ? 'bg-[#F5F7FA] hover:bg-slate-200/80 transition-colors' : 'bg-white hover:bg-slate-100 transition-colors';
+                                const isEven = rowIndex % 2 === 0;
+                                const isDuplicate = duplicateIdSet.has(row.id);
+                                const rowClass = isDuplicate
+                                    ? 'bg-red-50 hover:bg-red-100 transition-colors'
+                                    : isEven ? 'bg-[#F5F7FA] hover:bg-slate-200/80 transition-colors' : 'bg-white hover:bg-slate-100 transition-colors';
                                     return (
                                         <tr key={row.id} className={rowClass}>
                                             {DISPLAY_FIELDS.map((column, index) => {
