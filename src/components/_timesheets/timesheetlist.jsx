@@ -711,52 +711,9 @@ const TimesheetList = memo(({
       },
     );
 
-    const filteredRaw = rawTimesheets.filter((ts) => {
-      if (timesheetTab === "active" && ts.status === "archived") return false;
-      if (timesheetTab === "archived" && ts.status !== "archived") return false;
-      if (isClerkTab && ts.user_id?.toString() !== timesheetTab) return false;
-      if (isWagesClerk && (ts.user_id || "").toString() !== clerkUserId?.toString())
-        return false;
-      if (selectedEmpNo && (ts.co_number || "").toString() !== selectedEmpNo)
-        return false;
-      if (
-        selectedTsNo &&
-        (ts.timesheet_number || "").toString() !== selectedTsNo
-      )
-        return false;
-      if (
-        selectedClientId &&
-        (ts.client_id || "").toString() !== selectedClientId
-      )
-        return false;
-      if (
-        selectedClientName &&
-        (ts.client_name || "").toString() !== selectedClientName
-      )
-        return false;
-      if (
-        selectedUnknownsOnly &&
-        employees.some(
-          (emp) =>
-            emp.co_number?.toString().trim() ===
-            ts.co_number?.toString().trim(),
-        )
-      )
-        return false;
-      if (
-        startDate &&
-        (ts.timesheet_date || "").toString().split(/[T\s]/)[0] < startDate
-      )
-        return false;
-      if (
-        endDate &&
-        (ts.timesheet_date || "").toString().split(/[T\s]/)[0] > endDate
-      )
-        return false;
-      return true;
-    });
-
-    const semiRaw = filteredRaw.filter((ts) => {
+    const filteredIds = new Set(filteredData.map((r) => r.id));
+    const semiRaw = rawTimesheets.filter((ts) => {
+      if (!filteredIds.has(ts.id)) return false;
       const swh = (ts.semi_weekly_hours || "").toString().trim();
       return ts.shift_type === "Semi" && swh !== "n/s";
     });
@@ -846,17 +803,6 @@ const TimesheetList = memo(({
     rawTimesheets,
     clientRates,
     employees,
-    selectedEmpNo,
-    selectedTsNo,
-    selectedClientId,
-    selectedClientName,
-    selectedUnknownsOnly,
-    timesheetTab,
-    startDate,
-    endDate,
-    isClerkTab,
-    isWagesClerk,
-    clerkUserId,
   ]);
 
   const handlePageChange = (newPage) => {
