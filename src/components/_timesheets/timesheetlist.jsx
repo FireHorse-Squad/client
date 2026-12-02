@@ -11,6 +11,7 @@ import {
   Square,
   Archive,
   RotateCcw,
+  ChevronDown,
 } from "lucide-react";
 import BulkDeleteModal from "../common/BulkDeleteModal";
 import DateRangePicker from "../common/DateRangePicker";
@@ -446,6 +447,22 @@ const TimesheetList = memo(({
   const [clerks, setClerks] = useState([]);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [columnFilters, setColumnFilters] = useState({});
+  const [containsFilters, setContainsFilters] = useState({});
+  const [filterMenuColumn, setFilterMenuColumn] = useState(null);
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (
+        filterMenuColumn &&
+        !e.target.closest(".filter-menu") &&
+        !e.target.closest("[data-filter-trigger]")
+      ) {
+        setFilterMenuColumn(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [filterMenuColumn]);
 
   useEffect(() => {
     if (user?.role === "Account Manager") {
@@ -560,11 +577,11 @@ const TimesheetList = memo(({
 
   const duplicateCount = dataWithDupes.filter((r) => r.isDuplicate).length;
 
-  const tsNumberOptions = useMemo(() => {
+  const getColumnFilterOptions = useCallback((columnId) => {
     const unique = [
       ...new Set(
         currentData
-          .map((r) => (r.timesheetNo || "").toString())
+          .map((r) => (r[columnId] || "").toString().trim())
           .filter(Boolean),
       ),
     ];
@@ -574,43 +591,6 @@ const TimesheetList = memo(({
       if (!isNaN(aNum) && !isNaN(bNum)) return aNum - bNum;
       return a.localeCompare(b);
     });
-  }, [currentData]);
-
-  const empNoOptions = useMemo(() => {
-    const unique = [
-      ...new Set(
-        currentData.map((r) => (r.empNo || "").toString()).filter(Boolean),
-      ),
-    ];
-    return unique.sort((a, b) => {
-      const aNum = parseFloat(a);
-      const bNum = parseFloat(b);
-      if (!isNaN(aNum) && !isNaN(bNum)) return aNum - bNum;
-      return a.localeCompare(b);
-    });
-  }, [currentData]);
-
-  const clientIdOptions = useMemo(() => {
-    const unique = [
-      ...new Set(
-        currentData.map((r) => (r.clientId || "").toString()).filter(Boolean),
-      ),
-    ];
-    return unique.sort((a, b) => {
-      const aNum = parseFloat(a);
-      const bNum = parseFloat(b);
-      if (!isNaN(aNum) && !isNaN(bNum)) return aNum - bNum;
-      return a.localeCompare(b);
-    });
-  }, [currentData]);
-
-  const clientNameOptions = useMemo(() => {
-    const unique = [
-      ...new Set(
-        currentData.map((r) => (r.clientName || "").toString()).filter(Boolean),
-      ),
-    ];
-    return unique.sort((a, b) => a.localeCompare(b));
   }, [currentData]);
 
   const filteredData = useMemo(() => {
@@ -653,14 +633,30 @@ const TimesheetList = memo(({
       ? byDateRange.filter((r) => r.isDuplicate)
       : byDateRange;
 
-    const groupCounts = dupesOnly.reduce((acc, r) => {
+    const byColumnFilters = Object.entries({ ...columnFilters, ...containsFilters }).reduce(
+      (acc, [columnId, value]) => {
+        if (!value) return acc;
+        const isContains = !!containsFilters[columnId];
+        return acc.filter((r) => {
+          const cell = String(r[columnId] || "").trim();
+          if (isContains) {
+            return cell.toLowerCase().includes(value.toLowerCase());
+          }
+          const selected = Array.isArray(value) ? value : [value];
+          return selected.includes(cell);
+        });
+      },
+      dupesOnly,
+    );
+
+    const groupCounts = byColumnFilters.reduce((acc, r) => {
       const key = r.clientId;
       if (!acc[key]) acc[key] = new Set();
       acc[key].add(r.empNo);
       return acc;
     }, {});
 
-    return dupesOnly.map((r) => {
+    return byColumnFilters.map((r) => {
       const empSet = groupCounts[r.clientId];
       return {
         ...r,
@@ -677,6 +673,8 @@ const TimesheetList = memo(({
     startDate,
     endDate,
     showDuplicatesOnly,
+    columnFilters,
+    containsFilters,
   ]);
 
   useEffect(() => {
@@ -1154,54 +1152,10 @@ const TimesheetList = memo(({
                 />
               </div>
             )}
-            {[
-              {
-                key: "tsNo",
-                label: "Timesheet No:",
-                options: tsNumberOptions,
-                value: selectedTsNo,
-                set: setSelectedTsNo,
-              },
-              {
-                key: "clientId",
-                label: "Client ID:",
-                options: clientIdOptions,
-                value: selectedClientId,
-                set: setSelectedClientId,
-              },
-              {
-                key: "clientName",
-                label: "Client Name:",
-                options: clientNameOptions,
-                value: selectedClientName,
-                set: setSelectedClientName,
-              },
-            ].map(({ key, label, options, value, set: setValue }) => (
-              <div key={key} className="flex items-center gap-2">
-                <label className="text-xs text-slate-500 font-medium whitespace-nowrap">
-                  {label}
-                </label>
-                <select
-                  value={value}
-                  onChange={(e) => {
-                    setValue(e.target.value);
-                    setPage(0);
-                  }}
-                  className="w-[120px] px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#1742c4] bg-white relative z-50"
-                >
-                  <option value="">All</option>
-                  {options.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-              <div className="flex items-center gap-2">
-                <label className="text-xs text-slate-500 font-medium whitespace-nowrap">
-                  Unknown Employees:
-                </label>
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-slate-500 font-medium whitespace-nowrap">
+                Unknown Employees:
+              </label>
                 <input
                   type="checkbox"
                   checked={selectedUnknownsOnly}
@@ -1226,30 +1180,10 @@ const TimesheetList = memo(({
                   className="w-4 h-4 text-[#1742c4] border-slate-300 rounded focus:ring-[#1742c4]"
                 />
               </div>
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-slate-500 font-medium whitespace-nowrap">
-                Emp No:
-              </label>
-              <select
-                value={selectedEmpNo}
-                onChange={(e) => {
-                  setSelectedEmpNo(e.target.value);
-                  setPage(0);
-                }}
-                className="w-[120px] px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#1742c4] bg-white relative z-50"
-              >
-                <option value="">All</option>
-                {empNoOptions.map((num) => (
-                  <option key={num} value={num}>
-                    {num}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
         </div>
-      </div>
-      {selectedIds.length > 0 && (
+        {selectedIds.length > 0 && (
         <div className="bg-red-50 border-b border-red-200 px-6 py-3 flex items-center justify-between">
           <span className="text-sm font-semibold text-red-700">
             {selectedIds.length} timesheet{selectedIds.length > 1 ? "s" : ""}{" "}
@@ -1335,30 +1269,184 @@ const TimesheetList = memo(({
               >
                 EDIT
               </th>
-              {COLUMNS.filter((c) => !c.isCheckbox).map((column) => {
-                const actualIndex = COLUMNS.indexOf(column);
-                return (
-                  <th
-                    key={column.id}
-                    style={{
-                      minWidth: `${column.minWidth}px`,
-                      width: `${column.minWidth}px`,
-                      backgroundColor: HEADER_BG,
-                    }}
-                    className={`
-                                            text-white font-semibold text-xs py-3.5 px-4 uppercase tracking-wider text-left border-r border-indigo-900/40 select-none
-                                            ${column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : "text-left"}
-                                            ${actualIndex === COLUMNS.length - 1 ? "rounded-tr-sm" : ""}
-                                        `}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span>
-                        {column.id === "actions" ? "DELETE" : column.label}
-                      </span>
-                    </div>
-                  </th>
-                );
-              })}
+              {COLUMNS.filter((c) => !c.isCheckbox && c.id !== "actions").map(
+                (column) => {
+                  const actualIndex = COLUMNS.indexOf(column);
+                  const isFiltered = !!columnFilters[column.id];
+                  const filterableColumns = [
+                    "timesheetNo",
+                    "date",
+                    "capturedAt",
+                    "clientId",
+                    "clientName",
+                    "empNo",
+                    "employeeName",
+                    "occupation",
+                    "txCode",
+                    "shiftType",
+                  ];
+                  const hasFilter = filterableColumns.includes(column.id);
+                  return (
+                    <th
+                      key={column.id}
+                      style={{
+                        minWidth: `${column.minWidth}px`,
+                        width: `${column.minWidth}px`,
+                        backgroundColor: HEADER_BG,
+                      }}
+                      className={`
+                      text-white font-semibold text-xs py-3.5 px-4 uppercase tracking-wider text-left border-r border-indigo-900/40 select-none cursor-pointer
+                      ${column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : "text-left"}
+                      ${actualIndex === COLUMNS.length - 1 ? "rounded-tr-sm" : ""}
+                  `}
+                    >
+                      <div
+                        data-filter-trigger
+                        className="flex items-center justify-between relative group"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFilterMenuColumn(
+                            filterMenuColumn === column.id ? null : column.id,
+                          );
+                        }}
+                      >
+                        <span>
+                          {column.label}
+                        </span>
+                        {hasFilter && (
+                          <ChevronDown
+                            className={`w-3 h-3 ${
+                              isFiltered ? "text-[#1742c4]" : "opacity-60"
+                            }`}
+                          />
+                        )}
+                        {hasFilter && filterMenuColumn === column.id && (
+                          <div
+                            className="filter-menu absolute left-0 top-full mt-1 z-50 bg-white border border-slate-200 rounded-lg shadow-lg w-[260px] max-h-[300px] overflow-auto"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="px-2 py-1 border-b border-slate-100 flex items-end justify-between">
+                              <button
+                                onClick={() => {
+                                  setColumnFilters((prev) => {
+                                    const next = { ...prev };
+                                    delete next[column.id];
+                                    return next;
+                                  });
+                                  setContainsFilters((prev) => {
+                                    const next = { ...prev };
+                                    delete next[column.id];
+                                    return next;
+                                  });
+                                  setFilterMenuColumn(null);
+                                  setPage(0);
+                                }}
+                                className="text-xs text-slate-400 hover:text-red-600"
+                              >
+                                Clear
+                              </button>
+                            </div>
+                            <div className="px-2 py-1.5 border-b border-slate-100">
+                              <input
+                                type="text"
+                                placeholder="Type to filter…"
+                                value={containsFilters[column.id] || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setContainsFilters((prev) => ({
+                                    ...prev,
+                                    [column.id]: val,
+                                  }));
+                                  setColumnFilters((prev) => {
+                                    const next = { ...prev };
+                                    delete next[column.id];
+                                    return next;
+                                  });
+                                  setPage(0);
+                                }}
+                                className="w-full px-2 py-1.5 text-xs text-slate-700 border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-[#1742c4] bg-white"
+                              />
+                            </div>
+                            <div className="px-2 py-2">
+                              <div
+                                className="flex items-center gap-2 px-1 py-1 border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
+                                onClick={() => {
+                                  setColumnFilters((prev) => {
+                                    const next = { ...prev };
+                                    delete next[column.id];
+                                    return next;
+                                  });
+                                  setContainsFilters((prev) => {
+                                    const next = { ...prev };
+                                    delete next[column.id];
+                                    return next;
+                                  });
+                                  setPage(0);
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    !columnFilters[column.id]?.length &&
+                                    !containsFilters[column.id]
+                                  }
+                                  readOnly
+                                  className="w-3 h-3 text-[#1742c4]"
+                                />
+                                <span className="text-xs text-slate-600">All</span>
+                              </div>
+                              {getColumnFilterOptions(column.id).map((opt) => (
+                                <div
+                                  key={opt}
+                                  className="flex items-center gap-2 px-1 py-1 border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
+                                  onClick={() => {
+                                    setColumnFilters((prev) => {
+                                      const current =
+                                        prev[column.id] || [];
+                                      const next = current.includes(opt)
+                                        ? current.filter((v) => v !== opt)
+                                        : [...current, opt];
+                                      return { ...prev, [column.id]: next };
+                                    });
+                                    setPage(0);
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      columnFilters[column.id]?.includes(opt)
+                                    }
+                                    readOnly
+                                    className={`w-3 h-3 ${
+                                      columnFilters[column.id]?.includes(opt)
+                                        ? "text-[#1742c4]"
+                                        : "text-slate-300"
+                                    }`}
+                                  />
+                                  <span className="text-xs text-slate-600">
+                                    {opt}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </th>
+                  );
+                },
+              )}
+              <th
+                key="actions-header"
+                style={{
+                  minWidth: "90px",
+                  width: "90px",
+                  backgroundColor: HEADER_BG,
+                }}
+                className="text-white font-semibold text-xs py-3.5 px-4 uppercase tracking-wider text-center border-r border-indigo-900/40 select-none rounded-tr-sm"
+              >
+                DELETE
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
