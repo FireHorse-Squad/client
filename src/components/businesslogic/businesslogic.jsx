@@ -370,10 +370,27 @@ export const calculateBatchExportData = (timesheets, clientRates, employees = []
     const semiTimesheets = timesheets.filter((ts) => ts.shift_type === "Semi");
     const nonSemiTimesheets = timesheets.filter((ts) => ts.shift_type !== "Semi");
 
-    const regularSemiWeeklyHoursSet = new Set(semiTimesheets.filter((ts) => ts.semi_weekly_hours !== "n/s").map((ts) => ts.semi_weekly_hours).filter(Boolean));
-    const weeklyHours = regularSemiWeeklyHoursSet.size === 1 ? parseFloat([...regularSemiWeeklyHoursSet][0]) : 45;
+    // Group semis by their selected weekly cap (38.75 / 40 / 45 / n/s) so each
+    // timesheet is capped with the hours chosen in the timesheet modal.
+    const semiGroups = semiTimesheets.reduce((acc, ts) => {
+        const key = (ts.semi_weekly_hours ?? "").toString().trim() || "45";
+        if (!acc[key]) acc[key] = [];
+        acc[key].push(ts);
+        return acc;
+    }, {});
 
-    const semiRows = calculateSemiWeeklySummary(semiTimesheets, clientRates, employees, publicHolidays, weeklyHours).flatMap((summary) => {
+    const semiSummaries = Object.entries(semiGroups)
+        .flatMap(([weeklyHoursStr, groupTimesheets]) => {
+            const weeklyHours = parseFloat(weeklyHoursStr) || 45;
+            return calculateSemiWeeklySummary(groupTimesheets, clientRates, employees, publicHolidays, weeklyHours);
+        })
+        .sort((a, b) =>
+            String(a.co_number).localeCompare(String(b.co_number)) ||
+            a.weekKey.localeCompare(b.weekKey) ||
+            a.transactionCode.localeCompare(b.transactionCode)
+        );
+
+    const semiRows = semiSummaries.flatMap((summary) => {
         const d = new Date(summary.weekStart);
         const jobCode = d.getDate().toString().padStart(2, "0");
         const rows = [];

@@ -3,7 +3,7 @@ import api from '../utils/api';
 import { onDataChange, dispatchDataChange } from '../utils/dataSync';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEmployees } from '../hooks/usePayroll';
-import { Plus, Edit, Trash2, X, AlertCircle, CheckSquare, Square, FileSpreadsheet } from 'lucide-react';
+import { Plus, Edit, Trash2, X, AlertCircle, CheckSquare, Square, FileSpreadsheet, FileDown } from 'lucide-react';
 const BulkDeleteModal = lazy(() => import('../components/common/BulkDeleteModal'));
 
 const BulkDeleteLoading = () => (
@@ -135,6 +135,35 @@ export default function Employees() {
         }
     };
 
+    const handleExportCSV = () => {
+        const source = selectedIds.length > 0
+            ? filteredData.filter((emp) => selectedIds.includes(emp.id))
+            : filteredData;
+        if (source.length === 0) return;
+
+        const escapeCSV = (value) => {
+            const str = String(value ?? '');
+            return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+        };
+
+        const fields = ['co_number', 'full_name', 'id_number', 'co_code'];
+        const lines = [
+            fields.join(','),
+            ...source.map((emp) => fields.map((f) => escapeCSV(emp[f])).join(',')),
+        ];
+
+        const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `employees_${new Date().toISOString().split('T')[0]}.csv`;
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
+
     const handleDelete = async (id) => {
         setSubmitting(true);
         setFormError('');
@@ -262,6 +291,15 @@ export default function Employees() {
                             <span>{importing ? 'Importing...' : 'Import Employees'}</span>
                         </button>
                         <input ref={csvInputRef} type="file" accept=".csv,.tsv,.txt,.xlsx" className="hidden" onChange={handleCSVImport} />
+                        <button
+                            onClick={handleExportCSV}
+                            disabled={filteredData.length === 0}
+                            title={selectedIds.length > 0 ? `Export ${selectedIds.length} selected employee(s)` : 'Export all employees shown'}
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 bg-blue-50 text-[#1742c4] hover:bg-blue-100/80 active:scale-[0.98] border border-blue-200/80 hover:border-blue-300 shadow-xs disabled:opacity-50"
+                        >
+                            <FileDown className="w-4 h-4" strokeWidth={2.2} />
+                            <span>{selectedIds.length > 0 ? `Export Selected (${selectedIds.length})` : 'Export to CSV'}</span>
+                        </button>
                         <button onClick={() => handleOpenModal()} className="w-full sm:w-auto px-4 py-3 sm:py-2 bg-[#1742c4] hover:bg-blue-800 text-white text-xs font-bold rounded-lg shadow transition flex items-center justify-center gap-2 min-h-[44px]"><Plus size={16} /> Add Employee</button>
                     </div>
                 </div>

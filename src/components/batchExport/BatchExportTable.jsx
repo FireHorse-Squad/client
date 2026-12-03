@@ -38,8 +38,38 @@ const BatchExportTable = ({ data, rowsPerPage = 20, clientId = null }) => {
     const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
     const [selectedRows, setSelectedRows] = useState(new Set());
     const [exportedRows, setExportedRows] = useState(new Set());
+    const [coNumberFilter, setCoNumberFilter] = useState("");
 
-    const safeData = data || [];
+    const safeData = React.useMemo(() => data || [], [data]);
+
+    const coNumberOptions = React.useMemo(() => {
+        const values = new Set();
+        safeData.forEach((row) => {
+            const value = String(row.co_number ?? "").trim();
+            if (value) values.add(value);
+        });
+        return Array.from(values).sort((a, b) =>
+            a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }),
+        );
+    }, [safeData]);
+
+    const filteredData = React.useMemo(() => {
+        if (!coNumberFilter) return safeData;
+        return safeData.filter(
+            (row) => String(row.co_number ?? "").trim() === coNumberFilter,
+        );
+    }, [safeData, coNumberFilter]);
+
+    useEffect(() => {
+        setCoNumberFilter("");
+        setPage(1);
+    }, [clientId]);
+
+    const handleCoNumberFilterChange = (event) => {
+        setCoNumberFilter(event.target.value);
+        setSelectedRows(new Set());
+        setPage(1);
+    };
 
     useEffect(() => {
         let stored = null;
@@ -78,9 +108,9 @@ const BatchExportTable = ({ data, rowsPerPage = 20, clientId = null }) => {
     };
 
     const sortedData = React.useMemo(() => {
-        if (!sortConfig.key) return safeData;
+        if (!sortConfig.key) return filteredData;
 
-        return [...safeData].sort((a, b) => {
+        return [...filteredData].sort((a, b) => {
             const aValue = a[sortConfig.key];
             const bValue = b[sortConfig.key];
 
@@ -98,7 +128,7 @@ const BatchExportTable = ({ data, rowsPerPage = 20, clientId = null }) => {
             if (aStr > bStr) return sortConfig.direction === 'asc' ? 1 : -1;
             return 0;
         });
-    }, [safeData, sortConfig]);
+    }, [filteredData, sortConfig]);
 
     const startIndex = (page - 1) * rowsPerPage;
     const endIndex = startIndex + rowsPerPage;
@@ -192,7 +222,7 @@ const BatchExportTable = ({ data, rowsPerPage = 20, clientId = null }) => {
     // };
 
 const exportToTXT = () => {
-        let exportData = safeData;
+        let exportData = filteredData;
 
         if (selectedRows.size > 0) {
             exportData = Array.from(selectedRows)
@@ -259,15 +289,36 @@ const exportToTXT = () => {
                     <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
                         Batch Export Table <FileDown className="w-5 h-5" />
                     </h2>
-                    <p className="text-xs text-slate-500 mt-1">{safeData.length} records</p>
+                    <p className="text-xs text-slate-500 mt-1">
+                        {coNumberFilter
+                            ? `${filteredData.length} of ${safeData.length} records`
+                            : `${safeData.length} records`}
+                    </p>
                 </div>
-                <button
-                    onClick={exportToTXT }
-                    className="flex items-center space-x-2 px-4 py-2 bg-[#1742c4] text-white font-medium rounded-lg shadow-md hover:bg-[#4F46E5] transition"
-                >
-                    <FileDown className="w-5 h-5" />
-                    <span>Export to TXT</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-sm font-medium text-slate-700 whitespace-nowrap">
+                        CO Number:
+                    </label>
+                    <select
+                        value={coNumberFilter}
+                        onChange={handleCoNumberFilterChange}
+                        className="h-10 px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1742c4] focus:border-transparent"
+                    >
+                        <option value="">All</option>
+                        {coNumberOptions.map((value) => (
+                            <option key={value} value={value}>
+                                {value}
+                            </option>
+                        ))}
+                    </select>
+                    <button
+                        onClick={exportToTXT}
+                        className="flex items-center space-x-2 px-4 py-2 bg-[#1742c4] text-white font-medium rounded-lg shadow-md hover:bg-[#4F46E5] transition"
+                    >
+                        <FileDown className="w-5 h-5" />
+                        <span>Export to TXT</span>
+                    </button>
+                </div>
             </div>
 
             <div className="flex-grow overflow-auto max-h-[58vh] relative min-h-[400px] bg-slate-50">
@@ -352,7 +403,7 @@ const exportToTXT = () => {
                 </table>
             </div>
 
-            {safeData.length === 0 && (
+            {filteredData.length === 0 && (
                 <div className="py-16 text-center text-slate-400 bg-white">
                     <div className="flex flex-col items-center justify-center">
                         <div className="text-slate-300 text-5xl mb-3">📭</div>
@@ -361,9 +412,9 @@ const exportToTXT = () => {
                 </div>
             )}
 
-            {safeData.length > rowsPerPage && (
+            {filteredData.length > rowsPerPage && (
                 <div className="px-6 py-4 bg-white border-t border-slate-200 flex flex-col md:flex-row justify-between items-center gap-4 text-xs sm:text-sm text-[#2D328F] select-none">
-                    <div className="text-center md:text-left">Showing <strong className="text-[#2D328F]">{Math.min(safeData.length, (page - 1) * rowsPerPage + 1)}</strong> to <strong className="text-[#2D328F]">{Math.min(safeData.length, page * rowsPerPage)}</strong> of <strong className="text-[#2D328F]">{safeData.length}</strong> records</div>
+                    <div className="text-center md:text-left">Showing <strong className="text-[#2D328F]">{Math.min(filteredData.length, (page - 1) * rowsPerPage + 1)}</strong> to <strong className="text-[#2D328F]">{Math.min(filteredData.length, page * rowsPerPage)}</strong> of <strong className="text-[#2D328F]">{filteredData.length}</strong> records</div>
                     <Stack spacing={2} className="items-center">
                         <Pagination
                             count={pageCount}
